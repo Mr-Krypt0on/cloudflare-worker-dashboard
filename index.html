@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cloudflare Worker Dashboard</title>
+<style>
+:root{
+  --bg:#0a0f16;
+  --panel:rgba(255,255,255,0.05);
+  --border:rgba(255,255,255,0.08);
+  --accent:#00ffa3;
+  --accent2:#ff3d81;
+  --accent3:#b388ff;
+  --text:#e8eef7;
+  --muted:#8b98ab;
+  --radius:14px;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+[hidden]{display:none!important}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+  min-height:100vh;
+  display:flex;
+  flex-direction:column;
+  -webkit-tap-highlight-color:transparent;
+}
+button,input,select,textarea{font-family:inherit;color:inherit}
+header{padding:26px 16px 10px;text-align:center}
+header h1{font-size:clamp(1.5rem,4.2vw,2.2rem);letter-spacing:.5px}
+header h1 em{font-style:normal;color:var(--accent)}
+header p{color:var(--muted);margin-top:6px;font-size:.95rem}
+main{flex:1;width:100%;max-width:960px;margin:0 auto;padding:14px 16px 30px;display:flex;flex-direction:column;gap:14px}
+.notice{
+  background:rgba(0,255,163,.06);
+  border:1px solid rgba(0,255,163,.25);
+  border-radius:10px;
+  padding:10px 14px;
+  font-size:.85rem;
+  color:var(--muted);
+}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 2px;-webkit-overflow-scrolling:touch}
+.tabs [role=tab]{
+  flex:none;min-height:44px;padding:10px 20px;
+  background:var(--panel);border:1px solid var(--border);border-radius:999px;
+  color:var(--muted);font-weight:600;font-size:.92rem;cursor:pointer;
+  transition:color .2s ease,border-color .2s ease,background .2s ease,box-shadow .2s ease;
+}
+.tabs [role=tab]:hover{color:var(--text);border-color:rgba(0,255,163,.4)}
+.tabs [role=tab][aria-selected=true]{color:#04130c;background:var(--accent);border-color:transparent;box-shadow:0 0 12px rgba(0,255,163,.3)}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:18px;display:flex;flex-direction:column;gap:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.card{background:rgba(0,0,0,.22);border:1px solid var(--border);border-radius:12px;padding:14px;transition:border-color .2s ease}
+.card:hover{border-color:rgba(179,136,255,.35)}
+.card h2{font-size:.7rem;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);font-weight:600}
+.card .big{font-size:1.6rem;font-weight:800;margin-top:8px;font-variant-numeric:tabular-nums;color:var(--accent)}
+.card .big.pink{color:var(--accent2)}
+.card .big.violet{color:var(--accent3)}
+.card .sub{margin-top:4px;font-size:.75rem;color:var(--muted)}
+.bump{animation:bump .4s ease}
+@keyframes bump{30%{transform:scale(1.05)}}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.btn{
+  min-height:44px;padding:10px 18px;
+  background:var(--panel);border:1px solid var(--border);border-radius:10px;
+  font-weight:600;font-size:.92rem;cursor:pointer;
+  transition:border-color .2s ease,box-shadow .2s ease,background .2s ease,color .2s ease;
+}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.primary{background:var(--accent);color:#04130c;border-color:transparent;font-weight:700}
+.btn.primary:hover{box-shadow:0 0 14px rgba(0,255,163,.4);color:#04130c}
+.table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:12px}
+table{width:100%;border-collapse:collapse;min-width:520px}
+caption{text-align:left;padding:10px 12px 4px;font-size:.78rem;color:var(--muted)}
+th{
+  text-align:left;font-size:.68rem;text-transform:uppercase;letter-spacing:1.2px;
+  color:var(--muted);padding:8px 12px;border-bottom:1px solid var(--border);
+}
+td{padding:9px 12px;border-bottom:1px solid var(--border);font-size:.88rem}
+tbody tr:last-child td{border-bottom:none}
+tbody tr{transition:background .15s ease}
+tbody tr:hover{background:rgba(255,255,255,.03)}
+td.route{font-family:var(--mono);font-size:.82rem;color:var(--accent3)}
+td.dur{font-variant-numeric:tabular-nums;color:var(--muted)}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.78rem;font-weight:700;font-variant-numeric:tabular-nums}
+.b2{color:var(--accent);background:rgba(0,255,163,.1);border:1px solid rgba(0,255,163,.3)}
+.b3{color:var(--accent3);background:rgba(179,136,255,.1);border:1px solid rgba(179,136,255,.3)}
+.b4{color:var(--accent2);background:rgba(255,61,129,.1);border:1px solid rgba(255,61,129,.3)}
+.b5{color:#ff7aa2;background:rgba(255,61,129,.2);border:1px solid rgba(255,61,129,.55)}
+label{font-size:.82rem;color:var(--muted);display:block}
+input[type=text],select,textarea{
+  width:100%;margin-top:6px;
+  background:rgba(0,0,0,.25);border:1px solid var(--border);border-radius:10px;
+  padding:11px 12px;font-size:.9rem;
+  transition:border-color .2s ease,box-shadow .2s ease;
+}
+input[type=text]:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent3);box-shadow:0 0 0 2px rgba(179,136,255,.15)}
+textarea{font-family:var(--mono);resize:vertical;min-height:96px}
+.check{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--text);font-size:.92rem}
+.check input{width:18px;height:18px;accent-color:var(--accent)}
+.code{
+  background:rgba(0,0,0,.35);border:1px solid var(--border);border-radius:12px;
+  padding:14px;font-family:var(--mono);font-size:.82rem;line-height:1.55;
+  overflow:auto;max-height:420px;white-space:pre;color:#c9f7e4;
+}
+.tiny{font-size:.76rem;color:var(--muted)}
+footer{padding:15px;text-align:center;color:var(--muted);font-size:.8rem;border-top:1px solid var(--border)}
+:focus-visible{outline:2px solid var(--accent3);outline-offset:2px}
+@media (max-width:480px){
+  .panel{padding:14px}
+  .card .big{font-size:1.3rem}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Cloudflare <em>Worker</em> Dashboard</h1>
+  <p>A local analytics sandbox plus a ready-to-paste Worker snippet generator.</p>
+</header>
+<main>
+  <p class="notice" role="note">Demo mode: every analytics number on this page is generated locally in your browser. Nothing connects to Cloudflare or any server.</p>
+
+  <div class="tabs" role="tablist" aria-label="Dashboard tabs">
+    <button role="tab" id="tabA" data-panel="panelA" aria-selected="true" type="button">Analytics</button>
+    <button role="tab" id="tabB" data-panel="panelB" aria-selected="false" type="button">Worker Snippets</button>
+  </div>
+
+  <section class="panel" id="panelA" role="tabpanel" aria-labelledby="tabA">
+    <div class="cards" id="cardGrid">
+      <article class="card"><h2>Requests today</h2><p class="big" id="vReq">0</p><p class="sub">simulated counter</p></article>
+      <article class="card"><h2>Errors</h2><p class="big pink" id="vErr">0</p><p class="sub" id="vErrRate">&mdash;</p></article>
+      <article class="card"><h2>p50 latency</h2><p class="big violet" id="vP50">&mdash;</p><p class="sub">median response time</p></article>
+      <article class="card"><h2>p95 latency</h2><p class="big violet" id="vP95">&mdash;</p><p class="sub">95th percentile</p></article>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="simBtn" type="button">Simulate next hour</button>
+      <button class="btn" id="resetBtn" type="button">Reset demo data</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <caption>Recent synthetic request logs (newest first)</caption>
+        <thead>
+          <tr><th scope="col">Time</th><th scope="col">Route</th><th scope="col">Status</th><th scope="col">Duration</th></tr>
+        </thead>
+        <tbody id="logBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" id="panelB" role="tabpanel" aria-labelledby="tabB" hidden>
+    <div>
+      <label for="presetSel">Preset</label>
+      <select id="presetSel">
+        <option value="cors">CORS proxy</option>
+        <option value="echo">Echo request</option>
+        <option value="redirect">Redirect map</option>
+      </select>
+    </div>
+    <div id="optCors">
+      <label for="corsOrigins">Allowed origins (comma separated, use * for all)</label>
+      <input type="text" id="corsOrigins" value="*" spellcheck="false" autocomplete="off">
+      <label for="corsMethods">Allowed methods</label>
+      <input type="text" id="corsMethods" value="GET,HEAD,POST,OPTIONS" spellcheck="false" autocomplete="off">
+    </div>
+    <div id="optEcho" hidden>
+      <label class="check"><input type="checkbox" id="echoHeaders" checked> Include request headers</label>
+      <label class="check"><input type="checkbox" id="echoBody" checked> Include request body</label>
+      <label class="check"><input type="checkbox" id="echoPretty" checked> Pretty-print JSON response</label>
+    </div>
+    <div id="optRedirect" hidden>
+      <label for="redirectMap">Redirect map (one per line: path destination)</label>
+      <textarea id="redirectMap" rows="4" spellcheck="false">/old-blog https://example.com/blog
+/status https://example.com/status</textarea>
+      <label for="redirectStatus">Redirect status code</label>
+      <select id="redirectStatus">
+        <option value="301">301 (permanent)</option>
+        <option value="302">302 (temporary)</option>
+        <option value="307">307 (temporary, keep method)</option>
+        <option value="308" selected>308 (permanent, keep method)</option>
+      </select>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="copyCode" type="button">Copy worker code</button>
+    </div>
+    <pre class="code" id="codeOut"></pre>
+    <p class="tiny">This is starter template code — review and test it before deploying to production.</p>
+  </section>
+</main>
+<footer>Cloudflare Worker Dashboard — analytics are simulated locally; nothing leaves your browser.</footer>
+<script>
+"use strict";
+(function(){
+  var $=function(id){return document.getElementById(id);};
+
+  /* ---------- Tabs ---------- */
+  var tabs=Array.prototype.slice.call(document.querySelectorAll("[role=tab]"));
+  tabs.forEach(function(t){
+    t.addEventListener("click",function(){
+      tabs.forEach(function(x){
+        var on=(x===t);
+        x.setAttribute("aria-selected",on?"true":"false");
+        $(x.getAttribute("data-panel")).hidden=!on;
+      });
+    });
+  });
+
+  /* ---------- Analytics (simulated locally) ---------- */
+  var ROUTES=["/api/users","/api/data","/api/submit","/health","/v2/session","/api/metrics","/static/app.js","/api/search"];
+  var state={requests:0,errors:0,latency:[],logs:[]};
+
+  function rnd(a,b){return a+Math.random()*(b-a);}
+  function randInt(a,b){return Math.floor(rnd(a,b+1));}
+  function pick(arr){return arr[randInt(0,arr.length-1)];}
+  function genMs(){
+    var r=Math.random();
+    if(r<0.72)return Math.round(rnd(24,95));
+    if(r<0.93)return Math.round(rnd(95,210));
+    return Math.round(rnd(210,620));
+  }
+  function genStatus(){
+    var r=Math.random();
+    if(r<0.7)return 200;
+    if(r<0.8)return 204;
+    if(r<0.86)return 301;
+    if(r<0.93)return 404;
+    if(r<0.96)return 429;
+    if(r<0.99)return 500;
+    return 502;
+  }
+  function pctl(arr,q){
+    if(!arr.length)return 0;
+    var s=arr.slice().sort(function(a,b){return a-b;});
+    return s[Math.min(s.length-1,Math.floor(q*s.length))];
+  }
+  function fmt(n){return n.toLocaleString("en-US");}
+
+  function seed(){
+    state.requests=randInt(14200,26800);
+    state.errors=Math.round(state.requests*rnd(0.012,0.028));
+    state.latency=[];
+    for(var i=0;i<160;i++)state.latency.push(genMs());
+    state.logs=[];
+    var now=Date.now();
+    for(var j=0;j<12;j++){
+      state.logs.push({t:now-randInt(30,3600)*1000,route:pick(ROUTES),status:genStatus(),ms:genMs()});
+    }
+    state.logs.sort(function(a,b){return b.t-a.t;});
+  }
+
+  function bumpCards(){
+    Array.prototype.forEach.call(document.querySelectorAll("#cardGrid .card"),function(c){
+      c.classList.remove("bump");
+      void c.offsetWidth;
+      c.classList.add("bump");
+    });
+  }
+
+  function renderStats(){
+    $("vReq").textContent=fmt(state.requests);
+    $("vErr").textContent=fmt(state.errors);
+    $("vErrRate").textContent=(state.errors/state.requests*100).toFixed(2)+"% error rate";
+    $("vP50").textContent=pctl(state.latency,0.5)+" ms";
+    $("vP95").textContent=pctl(state.latency,0.95)+" ms";
+  }
+
+  function badgeClass(st){
+    if(st<300)return "b2";
+    if(st<400)return "b3";
+    if(st<500)return "b4";
+    return "b5";
+  }
+
+  function renderLogs(){
+    var tb=$("logBody");
+    tb.textContent="";
+    state.logs.slice(0,14).forEach(function(row){
+      var tr=document.createElement("tr");
+      var tdT=document.createElement("td");
+      tdT.textContent=new Date(row.t).toLocaleTimeString("en-GB",{hour12:false});
+      tdT.className="dur";
+      var tdR=document.createElement("td");
+      tdR.textContent=row.route;
+      tdR.className="route";
+      var tdS=document.createElement("td");
+      var span=document.createElement("span");
+      span.textContent=String(row.status);
+      span.className="badge "+badgeClass(row.status);
+      tdS.appendChild(span);
+      var tdD=document.createElement("td");
+      tdD.textContent=row.ms+" ms";
+      tdD.className="dur";
+      tr.appendChild(tdT);tr.appendChild(tdR);tr.appendChild(tdS);tr.appendChild(tdD);
+      tb.appendChild(tr);
+    });
+  }
+
+  function simulate(){
+    var added=randInt(900,2600);
+    state.requests+=added;
+    state.errors+=Math.round(added*rnd(0.012,0.032));
+    var samples=Math.min(added,140);
+    for(var i=0;i<samples;i++)state.latency.push(genMs());
+    if(state.latency.length>400)state.latency=state.latency.slice(-400);
+    var now=Date.now(),rows=[];
+    for(var j=0;j<randInt(8,13);j++){
+      rows.push({t:now-randInt(0,3600)*1000,route:pick(ROUTES),status:genStatus(),ms:genMs()});
+    }
+    state.logs=rows.concat(state.logs).sort(function(a,b){return b.t-a.t;}).slice(0,60);
+    renderStats();
+    renderLogs();
+    bumpCards();
+  }
+
+  $("simBtn").addEventListener("click",simulate);
+  $("resetBtn").addEventListener("click",function(){seed();renderStats();renderLogs();bumpCards();});
+
+  /* ---------- Snippet generator ---------- */
+  var preset=$("presetSel");
+  function showOptions(){
+    $("optCors").hidden=preset.value!=="cors";
+    $("optEcho").hidden=preset.value!=="echo";
+    $("optRedirect").hidden=preset.value!=="redirect";
+  }
+
+  function buildCors(){
+    var origins=$("corsOrigins").value.split(",").map(function(s){return s.trim();}).filter(Boolean);
+    if(!origins.length)origins=["*"];
+    var methods=$("corsMethods").value.trim()||"GET,HEAD,POST,OPTIONS";
+    return [
+      '// CORS Proxy Worker — generated locally by Cloudflare Worker Dashboard',
+      '// Usage: https://<your-worker>.workers.dev/?url=https://example.com/api',
+      'const ALLOWED_ORIGINS = '+JSON.stringify(origins)+';',
+      'const ALLOWED_METHODS = '+JSON.stringify(methods)+';',
+      '',
+      'export default {',
+      '  async fetch(request) {',
+      '    return handle(request);',
+      '  },',
+      '};',
+      '',
+      'function corsHeaders(request) {',
+      '  const origin = request.headers.get("Origin") || "";',
+      '  const allow = ALLOWED_ORIGINS.includes("*")',
+      '    ? "*"',
+      '    : (ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0]);',
+      '  return {',
+      '    "Access-Control-Allow-Origin": allow,',
+      '    "Access-Control-Allow-Methods": ALLOWED_METHODS,',
+      '    "Access-Control-Allow-Headers": request.headers.get("Access-Control-Request-Headers") || "Content-Type",',
+      '    "Access-Control-Max-Age": "86400",',
+      '  };',
+      '}',
+      '',
+      'async function handle(request) {',
+      '  if (request.method === "OPTIONS") {',
+      '    return new Response(null, { status: 204, headers: corsHeaders(request) });',
+      '  }',
+      '  const url = new URL(request.url);',
+      '  const target = url.searchParams.get("url");',
+      '  if (!target) {',
+      '    return new Response("Missing ?url= query parameter", { status: 400, headers: corsHeaders(request) });',
+      '  }',
+      '  const upstream = await fetch(target, {',
+      '    method: request.method,',
+      '    body: ["GET", "HEAD"].includes(request.method) ? undefined : request.body,',
+      '    redirect: "follow",',
+      '  });',
+      '  const response = new Response(upstream.body, upstream);',
+      '  const extra = corsHeaders(request);',
+      '  for (const key of Object.keys(extra)) response.headers.set(key, extra[key]);',
+      '  return response;',
+      '}'
+    ].join("\n");
+  }
+
+  function buildEcho(){
+    var h=$("echoHeaders").checked?"true":"false";
+    var b=$("echoBody").checked?"true":"false";
+    var p=$("echoPretty").checked?"true":"false";
+    return [
+      '// Echo Worker — returns metadata about the incoming request as JSON',
+      'const INCLUDE_HEADERS = '+h+';',
+      'const INCLUDE_BODY = '+b+';',
+      'const PRETTY_JSON = '+p+';',
+      '',
+      'export default {',
+      '  async fetch(request) {',
+      '    const data = {',
+      '      method: request.method,',
+      '      url: request.url,',
+      '      time: new Date().toISOString(),',
+      '    };',
+      '    if (INCLUDE_HEADERS) {',
+      '      const headers = {};',
+      '      request.headers.forEach((value, key) => { headers[key] = value; });',
+      '      data.headers = headers;',
+      '    }',
+      '    if (INCLUDE_BODY) {',
+      '      try {',
+      '        data.body = await request.text();',
+      '      } catch (err) {',
+      '        data.body = null;',
+      '      }',
+      '    }',
+      '    return new Response(JSON.stringify(data, null, PRETTY_JSON ? 2 : 0), {',
+      '      headers: { "Content-Type": "application/json" },',
+      '    });',
+      '  },',
+      '};'
+    ].join("\n");
+  }
+
+  function buildRedirect(){
+    var pairs=[];
+    $("redirectMap").value.split("\n").forEach(function(line){
+      var parts=line.trim().split(/\s+/);
+      if(parts.length>=2&&parts[0].charAt(0)==="/"){
+        pairs.push('  "'+parts[0]+'": "'+parts[1]+'",');
+      }
+    });
+    if(!pairs.length)pairs.push('  "/old-page": "https://example.com/new-page",');
+    var status=$("redirectStatus").value;
+    return [
+      '// Redirect Map Worker — path-based redirects with a fixed status code',
+      'const REDIRECTS = {',
+      pairs.join("\n"),
+      '};',
+      'const STATUS = '+status+';',
+      '',
+      'export default {',
+      '  async fetch(request) {',
+      '    const url = new URL(request.url);',
+      '    const destination = REDIRECTS[url.pathname];',
+      '    if (destination) {',
+      '      return Response.redirect(destination, STATUS);',
+      '    }',
+      '    return new Response("No redirect configured for this path", { status: 404 });',
+      '  },',
+      '};'
+    ].join("\n");
+  }
+
+  function build(){
+    var v=preset.value;
+    $("codeOut").textContent=v==="cors"?buildCors():(v==="echo"?buildEcho():buildRedirect());
+  }
+
+  preset.addEventListener("change",function(){showOptions();build();});
+  $("corsOrigins").addEventListener("input",build);
+  $("corsMethods").addEventListener("input",build);
+  ["echoHeaders","echoBody","echoPretty"].forEach(function(id){
+    $(id).addEventListener("change",build);
+  });
+  $("redirectMap").addEventListener("input",build);
+  $("redirectStatus").addEventListener("change",build);
+
+  /* ---------- Copy helper ---------- */
+  function flash(btn,msg){
+    if(!btn)return;
+    if(!btn.dataset.label)btn.dataset.label=btn.textContent;
+    btn.textContent=msg;
+    clearTimeout(btn._t);
+    btn._t=setTimeout(function(){btn.textContent=btn.dataset.label;},1400);
+  }
+  function copyText(text,btn){
+    if(!text){flash(btn,"Nothing to copy");return;}
+    var done=function(){flash(btn,"Copied");};
+    var fail=function(){flash(btn,"Copy failed");};
+    try{
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(done,fail);
+      }else{
+        var ta=document.createElement("textarea");
+        ta.value=text;
+        ta.setAttribute("readonly","");
+        ta.style.position="fixed";
+        ta.style.opacity="0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+        done();
+      }
+    }catch(err){fail();}
+  }
+  $("copyCode").addEventListener("click",function(){copyText($("codeOut").textContent,this);});
+
+  /* ---------- Init ---------- */
+  seed();
+  renderStats();
+  renderLogs();
+  showOptions();
+  build();
+})();
+</script>
+</body>
+</html>
